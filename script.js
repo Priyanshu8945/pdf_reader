@@ -361,6 +361,33 @@ pdfInput.addEventListener("change", async (event) => {
             The resolved result is a TextContent object.
         */
         let textContent = await page.getTextContent();
+        // ================= COMPLETE CURRENT PAGE TEXT =================
+
+        // PDF.js ke saare text items se item.str nikal kar
+        // current page ka ek continuous text bana rahe hain.
+        let pageText = textContent.items
+            .map((item) => item.str)
+            .join(" ");
+        // ================= BASIC PDF TEXT CLEANUP =================
+
+        // PDF layout ki wajah se "Sri" kabhi separate text items me
+        // extract ho raha hai:
+        //
+        // "S   ri Baba"  --->  "Sri Baba"
+        //
+        // Ye sirf Gemini ko diye jaane wale pageText ko clean karta hai.
+        // PDF Text Layer aur clicked-word selection ko change nahi karta.
+        pageText = pageText.replace(/\bS\s+ri\b/g, "Sri");
+
+
+        // PDF extraction me multiple spaces/newlines aa sakte hain.
+        // Unhe ek normal space me convert kar rahe hain.
+        //
+        // Example:
+        // "Baba   Neeb"  --->  "Baba Neeb"
+        pageText = pageText.replace(/\s+/g, " ").trim();
+
+        console.log("Complete page text:", pageText);
         // Create a separate container for this PDF page.
         // Later this will contain both:
         // 1. Canvas Layer
@@ -393,12 +420,12 @@ pdfInput.addEventListener("change", async (event) => {
             scale: 1.5
         });
         pageContainer.style.width = `${currentViewport.width}px`;
-pageContainer.style.height = `${currentViewport.height}px`;
+        pageContainer.style.height = `${currentViewport.height}px`;
 
-textLayerDiv.style.setProperty(
-    "--scale-factor",
-    currentViewport.scale
-);
+        textLayerDiv.style.setProperty(
+            "--scale-factor",
+            currentViewport.scale
+        );
 
         console.log("Viewport for page:", pageNumber, currentViewport);
         /*
@@ -465,137 +492,194 @@ textLayerDiv.style.setProperty(
         });
 
         await textLayer.render();
-   // Text Layer par click event listen kar rahe hain.
-// Listener parent textLayerDiv par hai, lekin event.target se
-// actual clicked child element (<span>) mil sakta hai.
-textLayerDiv.addEventListener("click", (event) => {
+        // Text Layer par click event listen kar rahe hain.
+        // Listener parent textLayerDiv par hai, lekin event.target se
+        // actual clicked child element (<span>) mil sakta hai.
+        textLayerDiv.addEventListener("click", (event) => {
 
-    // Agar user actual text/span ke bajay Text Layer ke
-    // khaali area par click karta hai, event.target khud
-    // textLayerDiv hoga.
-    //
-    // Aise click ko word-selection ke liye process nahi karna.
-    if (event.target === textLayerDiv) {
-        console.log("Clicked on empty area");
-        return; // Callback ko yahin stop kar do.
-    }
+            // Agar user actual text/span ke bajay Text Layer ke
+            // khaali area par click karta hai, event.target khud
+            // textLayerDiv hoga.
+            //
+            // Aise click ko word-selection ke liye process nahi karna.
+            if (event.target === textLayerDiv) {
+                console.log("Clicked on empty area");
+                return; // Callback ko yahin stop kar do.
+            }
 
-    // Mouse click ke exact screen coordinates (clientX, clientY)
-    // browser ko de rahe hain.
-    //
-    // caretPositionFromPoint() batata hai ki us screen position
-    // par text ke andar caret kis character position ke paas hoga.
-    //
-    // Hume result me mainly do cheezein milengi:
-    // 1. offsetNode -> clicked text ka actual Text Node
-    // 2. offset     -> us Text Node ke andar character position
-    let position = document.caretPositionFromPoint(
-        event.clientX,
-        event.clientY
-    );
+            // Mouse click ke exact screen coordinates (clientX, clientY)
+            // browser ko de rahe hain.
+            //
+            // caretPositionFromPoint() batata hai ki us screen position
+            // par text ke andar caret kis character position ke paas hoga.
+            //
+            // Hume result me mainly do cheezein milengi:
+            // 1. offsetNode -> clicked text ka actual Text Node
+            // 2. offset     -> us Text Node ke andar character position
+            let position = document.caretPositionFromPoint(
+                event.clientX,
+                event.clientY
+            );
 
-    // Filhaal debugging ke liye complete CaretPosition object
-    // console me dekh rahe hain.
-    console.log("Caret position:", position);
+            // Filhaal debugging ke liye complete CaretPosition object
+            // console me dekh rahe hain.
+            console.log("Caret position:", position);
 
-    // Kabhi browser valid text position na de to position null
-    // ho sakta hai, isliye use karne se pehle check kar rahe hain.
-    if (position) {
+            // Kabhi browser valid text position na de to position null
+            // ho sakta hai, isliye use karne se pehle check kar rahe hain.
+            if (position) {
 
-        // Ye generally <span> nahi, balki span ke andar actual
-        // #text node hoga.
-        //
-        // Example:
-        // <span>
-        //   #text "You are the home and embodiment of divine powers."
-        // </span>
-        console.log("Text node:", position.offsetNode);
+                // Ye generally <span> nahi, balki span ke andar actual
+                // #text node hoga.
+                //
+                // Example:
+                // <span>
+                //   #text "You are the home and embodiment of divine powers."
+                // </span>
+                console.log("Text node:", position.offsetNode);
 
-        // offset batata hai ki Text Node ke andar click roughly
-        // kis character position par hua.
-        //
-        // Example:
-        // "You are the home and embodiment..."
-        //               ^
-        //             offset
-        console.log("Character offset:", position.offset);
-// Text Node ke andar jo actual string hai, use nikal rahe hain.
-    // Example:
-    // "You are the home and embodiment of divine powers."
-    let text = position.offsetNode.textContent;
+                // offset batata hai ki Text Node ke andar click roughly
+                // kis character position par hua.
+                //
+                // Example:
+                // "You are the home and embodiment..."
+                //               ^
+                //             offset
+                console.log("Character offset:", position.offset);
+                // Text Node ke andar jo actual string hai, use nikal rahe hain.
+                // Example:
+                // "You are the home and embodiment of divine powers."
+                let text = position.offsetNode.textContent;
 
-    // Browser ne click ke nearest caret position ka offset diya hai.
-    let offset = position.offset;
+                // Browser ne click ke nearest caret position ka offset diya hai.
+                let offset = position.offset;
 
-    // Abhi left aur right dono ko same caret position se start karte hain.
-    let start = offset;
-    let end = offset;
+                // Abhi left aur right dono ko same caret position se start karte hain.
+                let start = offset;
+                let end = offset;
 
-    // LEFT side me tab tak jao jab tak whitespace na mil jaye.
-    //
-    // start - 1 isliye check kar rahe hain kyunki `start`
-    // caret boundary hai; uske left wala actual character dekhna hai.
-    while (start > 0 && !/\s/.test(text[start - 1])) {
-        start--;
-    }
+                // LEFT side me tab tak jao jab tak whitespace na mil jaye.
+                //
+                // start - 1 isliye check kar rahe hain kyunki `start`
+                // caret boundary hai; uske left wala actual character dekhna hai.
+                while (start > 0 && !/\s/.test(text[start - 1])) {
+                    start--;
+                }
 
-    // RIGHT side me tab tak jao jab tak whitespace na mil jaye.
-    //
-    // text.length check ensure karta hai ki hum string ke
-    // bahar access na karein.
-    while (end < text.length && !/\s/.test(text[end])) {
-        end++;
-    }
-    let isPunctuation = (char) =>
-    /[.,!?;:()[\]{}"'“”‘’]/.test(char);
+                // RIGHT side me tab tak jao jab tak whitespace na mil jaye.
+                //
+                // text.length check ensure karta hai ki hum string ke
+                // bahar access na karein.
+                while (end < text.length && !/\s/.test(text[end])) {
+                    end++;
+                }
+                let isPunctuation = (char) =>
+                    /[.,!?;:()[\]{}"'“”‘’]/.test(char);
 
-// Starting punctuation remove
-while (start < end && isPunctuation(text[start])) {
-    start++;
-}
+                // Starting punctuation remove
+                while (start < end && isPunctuation(text[start])) {
+                    start++;
+                }
 
-// Ending punctuation remove
-while (end > start && isPunctuation(text[end - 1])) {
-    end--;
-}
+                // Ending punctuation remove
+                while (end > start && isPunctuation(text[end - 1])) {
+                    end--;
+                }
 
-    // start se end tak ka portion exact clicked word/chunk hoga.
-    let clickedWord = text.slice(start, end);
+                // start se end tak ka portion exact clicked word/chunk hoga.
+                let clickedWord = text.slice(start, end);
+                // ================= GEMINI CONTEXT DATA =================
 
-    console.log("Start:", start);
-    console.log("End:", end);
-    console.log("Clicked word:", clickedWord);
+                // Exact word on which the user clicked.
+                let clickedTextChunk = text;
 
-    // Ek DOM Range object bana rahe hain.
-// Range browser ko batata hai ki text ka kaunsa portion
-// start se end tak select karna hai.
-let range = document.createRange();
+                // These are the three pieces of information that
+                // we will later send to our Flask backend / Gemini API.
+                console.log("===== GEMINI INPUT TEST =====");
+                console.log("Clicked word:", clickedWord);
+                console.log("Clicked text chunk:", clickedTextChunk);
+                console.log("Current page text:", pageText);
 
-// Selection clicked Text Node ke `start` character position
-// se begin hogi.
-range.setStart(position.offsetNode, start);
+                console.log("Start:", start);
+                console.log("End:", end);
+                console.log("Clicked word:", clickedWord);
+                // ================= FIND SENTENCE OF CLICKED WORD =================
 
-// Selection same Text Node ke `end` character position
-// par finish hogi.
-range.setEnd(position.offsetNode, end);
+                // Current page ke complete text me clicked word ko find karo.
+                let wordIndex = pageText.indexOf(clickedWord);
+
+                console.log("Word index in page:", wordIndex);
+
+                if (wordIndex !== -1) {
+
+                    // LEFT boundary clicked word se start hogi.
+                    let sentenceStart = wordIndex;
+
+                    // Left me tab tak jao jab tak . ! ? na mil jaye.
+                    while (
+                        sentenceStart > 0 &&
+                        !/[.!?]/.test(pageText[sentenceStart - 1])
+                    ) {
+                        sentenceStart--;
+                    }
 
 
-// Browser ka current Selection object le rahe hain.
-// Ye wahi mechanism hai jo normally mouse se text
-// select karne par blue highlight dikhata hai.
-let selection = window.getSelection();
+                    // RIGHT boundary clicked word ke end se start hogi.
+                    let sentenceEnd = wordIndex + clickedWord.length;
 
-// Agar pehle se koi text selected hai,
-// us old selection ko remove kar dete hain.
-selection.removeAllRanges();
-
-// Hamara newly created word Range browser Selection
-// me add kar dete hain.
-selection.addRange(range);
+                    // Right me tab tak jao jab tak . ! ? na mil jaye.
+                    while (
+                        sentenceEnd < pageText.length &&
+                        !/[.!?]/.test(pageText[sentenceEnd])
+                    ) {
+                        sentenceEnd++;
+                    }
 
 
-    }
-});
+                    // . ! ? ko bhi sentence me include karo.
+                    if (sentenceEnd < pageText.length) {
+                        sentenceEnd++;
+                    }
+
+
+                    // Final sentence nikalo.
+                    let sentence = pageText
+                        .slice(sentenceStart, sentenceEnd)
+                        .trim();
+
+                    console.log("Sentence:", sentence);
+                }
+
+                // Ek DOM Range object bana rahe hain.
+                // Range browser ko batata hai ki text ka kaunsa portion
+                // start se end tak select karna hai.
+                let range = document.createRange();
+
+                // Selection clicked Text Node ke `start` character position
+                // se begin hogi.
+                range.setStart(position.offsetNode, start);
+
+                // Selection same Text Node ke `end` character position
+                // par finish hogi.
+                range.setEnd(position.offsetNode, end);
+
+
+                // Browser ka current Selection object le rahe hain.
+                // Ye wahi mechanism hai jo normally mouse se text
+                // select karne par blue highlight dikhata hai.
+                let selection = window.getSelection();
+
+                // Agar pehle se koi text selected hai,
+                // us old selection ko remove kar dete hain.
+                selection.removeAllRanges();
+
+                // Hamara newly created word Range browser Selection
+                // me add kar dete hain.
+                selection.addRange(range);
+
+
+            }
+        });
         console.log(
             "Page rendered successfully:",
             pageNumber
@@ -790,4 +874,7 @@ selection.addRange(range);
     // console.log("First PDF page rendered successfully.");
     //Till here we just rendered first page********.
 }); // change event listener ends here
+
+
+
 
