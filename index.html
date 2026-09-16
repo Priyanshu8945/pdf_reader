@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>PDF Vocabulary Reader</title>
+<link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf_viewer.min.css"
+    >
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <h1>PDF Vocabulary Reader</h1>
+
+    <!-- User will select a PDF from here -->
+
+      <!-- type="file" → allows user to select a file
+
+        id="pdfInput" → used by JavaScript to select this element
+
+        accept="application/pdf" → file picker mainly allows PDF files
+    --> 
+    <input
+        type="file"
+        id="pdfInput"
+        accept="application/pdf"
+    >
+
+    <!-- Later we will display the PDF inside this container -->
+    <div id="pdfContainer">
+        PDF will appear here
+    </div>
+ <!--
+        type="module" tells the browser to treat script.js
+        as an ES Module.
+
+        Why module?
+
+        Because we want to use:
+        import ... from ...
+
+        Module scripts also:
+        1. Support import/export
+        2. Have their own module scope
+        3. Run in strict mode automatically
+        4. Are deferred by default
+
+        Therefore HTML parsing does not need to stop
+        while waiting for this script to execute.
+    -->
+    <script type="module"src="script.js"></script>
+
+</body>
+</html>

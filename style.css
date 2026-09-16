@@ -1,0 +1,33 @@
+body {
+    font-family: Arial, sans-serif;
+    text-align: center;
+}
+
+#pdfContainer {
+    width: 80%;
+    height: 80vh;
+
+    margin: 30px auto;
+
+    border: 2px solid black;
+
+    /* If PDF pages exceed container height,
+       vertical scrollbar will appear */
+    overflow-y: auto;
+}
+/* Hum basically browser ko bol rahe hain:
+
+“Baad me agar is container ke andar koi position: absolute child aaye, to uski position is container ko reference maan kar calculate karna.” */
+.pageContainer{
+    position:relative;
+}
+/* .textLayer {
+    position: absolute;
+    top: 0;
+    left: 0;
+
+    width: 100%;
+    height: 100%;
+
+    color: transparent;
+} */
