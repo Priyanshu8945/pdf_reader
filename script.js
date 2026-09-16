@@ -546,6 +546,18 @@ textLayerDiv.addEventListener("click", (event) => {
     while (end < text.length && !/\s/.test(text[end])) {
         end++;
     }
+    let isPunctuation = (char) =>
+    /[.,!?;:()[\]{}"'“”‘’]/.test(char);
+
+// Starting punctuation remove
+while (start < end && isPunctuation(text[start])) {
+    start++;
+}
+
+// Ending punctuation remove
+while (end > start && isPunctuation(text[end - 1])) {
+    end--;
+}
 
     // start se end tak ka portion exact clicked word/chunk hoga.
     let clickedWord = text.slice(start, end);
