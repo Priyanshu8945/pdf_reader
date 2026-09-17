@@ -105,8 +105,8 @@ pdfjslib.GlobalWorkerOptions.workerSrc =
 
 // check whether PDF.js was successfully imported.
 
-console.log("PDF.js is loaded: ");
-console.log(pdfjslib);
+// console.log("PDF.js is loaded: ");
+// console.log(pdfjslib);
 
 
 
@@ -599,6 +599,8 @@ pdfInput.addEventListener("change", async (event) => {
                 console.log("Clicked word:", clickedWord);
                 console.log("Clicked text chunk:", clickedTextChunk);
                 console.log("Current page text:", pageText);
+                // Send the clicked word and its PDF context to our Flask backend.
+
 
                 console.log("Start:", start);
                 console.log("End:", end);
@@ -609,6 +611,49 @@ pdfInput.addEventListener("change", async (event) => {
                 let wordIndex = pageText.indexOf(clickedWord);
 
                 console.log("Word index in page:", wordIndex);
+
+                // ---------------- CONTEXT WINDOW OPTIMIZATION ----------------
+
+// We do not need to send the entire PDF page to Gemini.
+// For now, take up to 500 characters before and after the word.
+
+let contextSize = 500;
+
+// Prevent the starting position from going below 0.
+let contextStart = Math.max(0, wordIndex - contextSize);
+
+// Prevent the ending position from going beyond the page text.
+let contextEnd = Math.min(
+    pageText.length,
+    wordIndex + clickedWord.length + contextSize
+);
+
+// Extract a smaller part of the page around the target word.
+let contextWindow = pageText.slice(contextStart, contextEnd);
+
+console.log("Full page length:", pageText.length);
+console.log("Context window length:", contextWindow.length);
+console.log("Context window:", contextWindow);
+fetch("http://127.0.0.1:5000/explain", {
+    method: "POST",
+
+    // Tell Flask that the request body contains JSON data.
+    headers: {
+        "Content-Type": "application/json"
+    },
+
+    // Convert the JavaScript object into a JSON string
+    // because HTTP sends the request body as data, not as a JS object.
+    body: JSON.stringify({
+        clickedWord: clickedWord,
+        clickedTextChunk: clickedTextChunk,
+        pageText: contextWindow
+    })
+})
+.then((response) => response.text())
+.then((data) => {
+    console.log("Flask response:", data);
+});
 
                 if (wordIndex !== -1) {
 
@@ -875,6 +920,14 @@ pdfInput.addEventListener("change", async (event) => {
     //Till here we just rendered first page********.
 }); // change event listener ends here
 
-
+// TEST: Send a POST request from the browser to our Flask backend.
+// For now we are not sending PDF/word data; we only test communication.
+// fetch("http://127.0.0.1:5000/explain", {
+//     method: "POST"
+// })
+// .then((response) => response.text())
+// .then((data) => {
+//     console.log("Flask response:", data);
+// });
 
 
