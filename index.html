@@ -10,50 +10,106 @@
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf_viewer.min.css"
     >
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=explain-popup-2">
 </head>
 
 <body>
 
-    <h1>PDF Vocabulary Reader</h1>
+    <!-- =====================================================
+         PDF READER TOOLBAR
+         ===================================================== -->
 
-    <!-- User will select a PDF from here -->
+    <div class="reader-toolbar">
 
-      <!-- type="file" → allows user to select a file
+        <!-- Left side of toolbar -->
+        <div class="toolbar-left">
 
-        id="pdfInput" → used by JavaScript to select this element
+            <span class="app-title">
+                PDF Vocabulary Reader
+            </span>
 
-        accept="application/pdf" → file picker mainly allows PDF files
-    --> 
-    <input
-        type="file"
-        id="pdfInput"
-        accept="application/pdf"
-    >
 
-    <!-- Later we will display the PDF inside this container -->
-    <div id="pdfContainer">
-        PDF will appear here
+            <!--
+                Custom Choose PDF button.
+
+                for="pdfInput" ka connection
+                id="pdfInput" wale input ke saath hai.
+
+                Is label par click karne se file picker open hoga.
+            -->
+            <label
+                for="pdfInput"
+                class="choose-pdf-button"
+            >
+                Choose PDF
+            </label>
+
+
+            <!--
+                Ye wahi ORIGINAL pdfInput hai.
+
+                ID change nahi kiya because script.js already
+                #pdfInput ko use karta hai.
+            -->
+            <input
+                type="file"
+                id="pdfInput"
+                accept="application/pdf"
+            >
+
+
+            <!-- Selected PDF ka naam later yahan show karenge -->
+            <span id="pdfFileName">
+                No PDF selected
+            </span>
+
+        </div>
+
+
+        <!-- =================================================
+             ZOOM CONTROLS
+
+             Abhi sirf UI.
+             Next step me JavaScript se functionality denge.
+             ================================================= -->
+
+        <div class="zoom-controls">
+
+            <button id="zoomOutButton">
+                −
+            </button>
+
+            <span id="zoomPercentage">
+                100%
+            </span>
+
+            <button id="zoomInButton">
+                +
+            </button>
+
+        </div>
+
     </div>
- <!--
-        type="module" tells the browser to treat script.js
-        as an ES Module.
 
-        Why module?
 
-        Because we want to use:
-        import ... from ...
+    <!-- =====================================================
+         PDF VIEWER
+         ===================================================== -->
 
-        Module scripts also:
-        1. Support import/export
-        2. Have their own module scope
-        3. Run in strict mode automatically
-        4. Are deferred by default
+    <div id="pdfContainer">
 
-        Therefore HTML parsing does not need to stop
-        while waiting for this script to execute.
-    -->
-    <script type="module"src="script.js"></script>
+        <p id="pdfPlaceholder">
+            PDF will appear here
+        </p>
+
+    </div>
+
+
+    <!-- Existing JavaScript -->
+    <script
+        type="module"
+        src="script.js?v=explain-popup-2"
+    ></script>
 
 </body>
 </html>
