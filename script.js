@@ -124,21 +124,231 @@ let zoomInButton = document.querySelector("#zoomInButton");
 let zoomPercentage = document.querySelector("#zoomPercentage");
 
 
+// Added 19 Sep 2026: PAGE NAVIGATION
+// Flow: PDF load -> total/max set -> rendering finishes -> Go becomes usable.
+// HTML IDs below connect the toolbar form to the existing PDF page containers.
+// Har page ka data-page-number use hota hai; PDF dobara load nahi karni padti.
+const pageNavigation = document.querySelector("#pageNavigation");
+const pageNumberInput = document.querySelector("#pageNumberInput");
+const totalPages = document.querySelector("#totalPages");
+const goToPageButton = document.querySelector("#goToPageButton");
+const readerContainer = document.querySelector("#pdfContainer");
+
+// Scroll ke baad toolbar mein visible page number dikhao.
+// While the user types, do not overwrite their intended destination.
+function updateCurrentPage() {
+    if (isRendering || document.activeElement === pageNumberInput) return;
+    const page = getCurrentVisiblePage();
+    if (page) pageNumberInput.value = page.dataset.pageNumber;
+}
+
+pageNavigation.addEventListener("submit", (event) => {
+    // Form submit handles both Enter and Go. Prevent a full browser reload.
+    event.preventDefault();
+    // HTML required/min/max/step validation + integer check reject invalid pages.
+    if (!loadedPdf || isRendering || !pageNumberInput.reportValidity()) return;
+    const pageNumber = Number(pageNumberInput.value);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > loadedPdf.numPages) return;
+    const page = readerContainer.querySelector(`[data-page-number="${pageNumber}"]`);
+    if (!page) return;
+    document.querySelector(".word-popup")?.remove();
+    // Move only the PDF viewer: destination page top aligns with viewer top.
+    readerContainer.scrollTop += page.getBoundingClientRect().top -
+        readerContainer.getBoundingClientRect().top;
+});
+
+// Scroll events fire frequently. requestAnimationFrame groups updates so we
+// calculate the current page at most once per browser animation frame.
+let pageScrollFrame = null;
+readerContainer.addEventListener("scroll", () => {
+    if (pageScrollFrame !== null) return;
+    pageScrollFrame = requestAnimationFrame(() => {
+        pageScrollFrame = null;
+        updateCurrentPage();
+    });
+}, { passive: true });
+
+
+// READING POSITION: remember each PDF separately in this browser.
+// Only page/offset/zoom are stored; the PDF itself is not uploaded or stored.
+let readingPositionKey = null;
+let restoringReadingPosition = false;
+let readingSaveTimer = null;
+
+function saveReadingPosition() {
+    if (!readingPositionKey || isRendering || restoringReadingPosition) return;
+    const page = getCurrentVisiblePage();
+    if (!page) return;
+    const offset = (readerContainer.getBoundingClientRect().top -
+        page.getBoundingClientRect().top) / page.offsetHeight;
+    try {
+        localStorage.setItem(readingPositionKey, JSON.stringify({
+            page: Number(page.dataset.pageNumber), offset, zoom: zoomLevel
+        }));
+    } catch {
+        // Storage can be disabled or full; PDF reading should still work.
+    }
+}
+
+function readSavedPosition() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(readingPositionKey));
+        if (saved && Number.isInteger(saved.page) && saved.page >= 1 &&
+            saved.page <= loadedPdf.numPages && Number.isFinite(saved.offset) &&
+            Math.abs(saved.offset) <= 2 && Number.isFinite(saved.zoom) &&
+            saved.zoom >= 0.25 && saved.zoom <= 10) return saved;
+    } catch {
+        // Ignore missing, invalid or inaccessible browser storage.
+    }
+    return null;
+}
+
+// Debounce disk writes while scrolling; save immediately when leaving the tab.
+readerContainer.addEventListener("scroll", () => {
+    clearTimeout(readingSaveTimer);
+    readingSaveTimer = setTimeout(saveReadingPosition, 250);
+}, { passive: true });
+window.addEventListener("pagehide", saveReadingPosition);
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") saveReadingPosition();
+});
+
 // Dismiss the word menu before a click elsewhere is processed.
 // pointerdown lets a subsequent word click create its new menu normally.
+// closest() also matches children, so clicking a popup button keeps its menu.
+// ?.remove() does nothing safely when no word popup exists.
+// Empty-area clicks dismiss only the word menu; the explanation stays readable.
 document.addEventListener("pointerdown", (event) => {
     if (!event.target.closest(".word-popup, .explanation-popup")) {
         document.querySelector(".word-popup")?.remove();
     }
 });
 
+// Non-modal dialogs do not automatically close on Escape; handle it here.
 document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
         document.querySelector(".word-popup")?.remove();
+        document.querySelector(".explanation-popup")?.close();
     }
 });
 
-// Show explanations in an accessible popup above the PDF.
+// SAVED MEANINGS: localStorage keeps revision notes across browser restarts.
+// Store word + full explanation. Different meanings of the same word can coexist.
+const savedMeaningsKey = "pdf-reader:saved-meanings:v1";
+
+function readSavedMeanings() {
+    const entries = JSON.parse(localStorage.getItem(savedMeaningsKey) || "[]");
+    if (!Array.isArray(entries) || entries.some(entry => !entry ||
+        typeof entry.word !== "string" || typeof entry.meaning !== "string")) {
+        throw new Error("Invalid saved words data");
+    }
+    return entries;
+}
+
+// MANUAL MEANING: Google search stays in its own window. Paste the meaning
+// here yourself; this form saves into the same revision list as Gemini answers.
+function openManualMeaning(word = "") {
+    const content = createExplanationPopup(word);
+    const panel = content.closest("dialog");
+    panel.querySelector("h2").textContent = "Add meaning";
+    panel.querySelector(".save-meaning-button").remove();
+    const form = document.createElement("form");
+    form.className = "manual-meaning-form";
+    const wordLabel = document.createElement("label");
+    wordLabel.textContent = "Word";
+    const wordInput = document.createElement("input");
+    wordInput.value = word;
+    wordInput.required = true;
+    wordInput.maxLength = 200;
+    wordLabel.append(wordInput);
+    const meaningLabel = document.createElement("label");
+    meaningLabel.textContent = "Meaning";
+    const meaningInput = document.createElement("textarea");
+    meaningInput.required = true;
+    meaningInput.rows = 6;
+    meaningInput.placeholder = "Paste or type the meaning you found on Google";
+    meaningLabel.append(meaningInput);
+    const save = document.createElement("button");
+    save.type = "submit";
+    save.textContent = "Save meaning";
+    form.append(wordLabel, meaningLabel, save);
+    content.replaceChildren(form);
+    // Trim whitespace and validate before saving. Errors leave your draft intact.
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const word = wordInput.value.trim();
+        const meaning = meaningInput.value.trim();
+        const status = panel.querySelector(".save-status");
+        if (!word || !meaning) {
+            status.textContent = "Please enter both a word and its meaning.";
+            return;
+        }
+        try {
+            const entries = readSavedMeanings();
+            if (!entries.some(entry => entry.word === word && entry.meaning === meaning)) {
+                entries.unshift({ word, meaning });
+                localStorage.setItem(savedMeaningsKey, JSON.stringify(entries));
+            }
+            status.textContent = "Saved! Open Saved words in the toolbar to revise.";
+        } catch {
+            status.textContent = "Could not save. Browser storage may be unavailable or full.";
+        }
+    });
+}
+
+document.querySelector("#addMeaningButton").addEventListener("click", () => openManualMeaning());
+
+// Reuse the non-modal side panel, so revision never blocks PDF scrolling.
+document.querySelector("#savedWordsButton").addEventListener("click", () => {
+    const content = createExplanationPopup("Saved words");
+    const panel = content.closest("dialog");
+    panel.querySelector("h2").textContent = "Saved words";
+    panel.querySelector(".save-meaning-button").remove();
+    content.replaceChildren();
+    let entries;
+    try {
+        entries = readSavedMeanings();
+    } catch {
+        content.textContent = "Could not read saved words. Browser storage may be unavailable.";
+        return;
+    }
+    if (!entries.length) {
+        content.textContent = "No saved words yet. Explain a word, then click Save meaning.";
+        return;
+    }
+    entries.forEach(entry => {
+        // Collapsed meanings let you try remembering the word before revealing it.
+        const card = document.createElement("details");
+        card.className = "saved-word-card";
+        const heading = document.createElement("summary");
+        heading.textContent = entry.word;
+        const meaning = document.createElement("div");
+        meaning.textContent = entry.meaning;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.textContent = "Remove";
+        remove.setAttribute("aria-label", `Remove saved meaning for ${entry.word}`);
+        remove.addEventListener("click", () => {
+            try {
+                // Read latest storage before editing; preserve other saved entries.
+                const remaining = readSavedMeanings().filter(item =>
+                    item.word !== entry.word || item.meaning !== entry.meaning);
+                localStorage.setItem(savedMeaningsKey, JSON.stringify(remaining));
+                card.remove();
+                if (!content.children.length) content.textContent = "No saved words yet.";
+            } catch {
+                panel.querySelector(".save-status").textContent = "Could not remove this meaning. Please try again.";
+            }
+        });
+        card.append(heading, meaning, remove);
+        content.append(card);
+    });
+});
+
+// Added 19 Sep 2026: GEMINI RESPONSE PANEL
+// Keep one explanation panel at a time; CSS positions it on the right.
+// This function returns the content element so fetch() can replace loading text.
+// Each request keeps its own element: an older response cannot overwrite a newer panel.
 function createExplanationPopup(word) {
     document.querySelector(".explanation-popup")?.remove();
 
@@ -152,6 +362,7 @@ function createExplanationPopup(word) {
 
     const content = document.createElement("div");
     content.className = "explanation-content";
+    // Screen readers can announce the response when the loading text changes.
     content.setAttribute("role", "status");
     content.setAttribute("aria-live", "polite");
     content.textContent = "Getting your explanation…";
@@ -162,9 +373,38 @@ function createExplanationPopup(word) {
     closeButton.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => dialog.remove());
 
-    dialog.append(title, content, closeButton);
+    // Enable saving only after a successful nonempty explanation arrives.
+    const saveButton = document.createElement("button");
+    saveButton.className = "save-meaning-button";
+    saveButton.type = "button";
+    saveButton.textContent = "Save meaning";
+    saveButton.disabled = true;
+    const saveStatus = document.createElement("p");
+    saveStatus.className = "save-status";
+    saveStatus.setAttribute("role", "status");
+    saveButton.addEventListener("click", () => {
+        try {
+            const entries = readSavedMeanings();
+            const meaning = content.textContent;
+            // Do not create duplicate entries when Save is clicked more than once.
+            if (!entries.some(entry => entry.word === word && entry.meaning === meaning)) {
+                entries.unshift({ word, meaning });
+                localStorage.setItem(savedMeaningsKey, JSON.stringify(entries));
+            }
+            saveButton.textContent = "Saved";
+            saveButton.disabled = true;
+            saveStatus.textContent = "Saved! Open Saved words in the toolbar to revise.";
+        } catch {
+            // Never claim a save succeeded if storage is blocked or full.
+            saveStatus.textContent = "Could not save. Browser storage may be unavailable or full.";
+        }
+    });
+
+    dialog.append(title, content, saveButton, closeButton, saveStatus);
     document.body.append(dialog);
-    dialog.showModal();
+    // show() is non-modal: reading, clicking and scrolling the PDF still work.
+    // showModal() would block the PDF until the explanation was closed.
+    dialog.show();
     return content;
 }
 
@@ -301,6 +541,9 @@ async function renderPdf() {
 
     // Ab rendering lock kar do.
     isRendering = true;
+    // Pages are rebuilt during rendering/zoom, so do not jump to partial pages.
+    pageNumberInput.disabled = true;
+    goToPageButton.disabled = true;
 
     let pdfContainer =
         document.querySelector("#pdfContainer");
@@ -995,6 +1238,7 @@ pageContainer.dataset.pageNumber =
                             // small action popup remove kar do.
 
                             wordPopup.remove();
+                            openManualMeaning(clickedWord);
                         }
                     );
 
@@ -1018,6 +1262,14 @@ pageContainer.dataset.pageNumber =
 
                     wordPopup.append(googleButton);
                     wordPopup.append(geminiButton);
+                    // Manual entry is also available without opening Google again.
+                    const addMeaningButton = document.createElement("button");
+                    addMeaningButton.textContent = "Add meaning";
+                    addMeaningButton.addEventListener("click", () => {
+                        wordPopup.remove();
+                        openManualMeaning(clickedWord);
+                    });
+                    wordPopup.append(addMeaningButton);
 
 
                     // Popup ko webpage ke DOM me add karo.
@@ -1031,6 +1283,8 @@ pageContainer.dataset.pageNumber =
                     // +15 → clicked word se thoda RIGHT
                     // -80 → clicked word se thoda UP
 
+                    // Clamp the word menu inside the viewport with an 8px margin,
+                    // so clicking near an edge does not place the buttons off-screen.
                     const popupBounds = wordPopup.getBoundingClientRect();
                     wordPopup.style.left = `${Math.max(8, Math.min(
                         event.clientX + 15, window.innerWidth - popupBounds.width - 8
@@ -1226,6 +1480,8 @@ pageContainer.dataset.pageNumber =
                         () => {
 
 
+                            // Show loading immediately, before waiting for the backend.
+                            // The small word menu is replaced by the reading-side panel.
                             const explanationContent = createExplanationPopup(clickedWord);
                             wordPopup.remove();
                             geminiButton.disabled = true;
@@ -1258,6 +1514,8 @@ pageContainer.dataset.pageNumber =
 
                             .then(
                                 (response) => {
+                                    // fetch() rejects network failures, but not HTTP 4xx/5xx.
+                                    // Throw here so backend errors also appear in the panel.
                                     if (!response.ok) {
                                         throw new Error(`Explanation request failed (${response.status}). Please try again.`);
                                     }
@@ -1268,14 +1526,20 @@ pageContainer.dataset.pageNumber =
                             .then(
                                 (data) => {
 
+                                    // Put the returned text on screen, not just in the console.
+                                    // textContent treats generated HTML as text, not executable markup.
                                     explanationContent.textContent = data.trim() ||
                                         "No explanation was returned. Please try again.";
+                                    const saveButton = explanationContent.closest("dialog")
+                                        ?.querySelector(".save-meaning-button");
+                                    if (saveButton) saveButton.disabled = !data.trim();
                                 }
                             )
 
                             .catch(
                                 (error) => {
 
+                                    // Display connection/server errors where the user is reading.
                                     explanationContent.textContent = error instanceof TypeError
                                         ? "Could not connect to the explanation service. Make sure the backend is running, then try again."
                                         : error.message;
@@ -1444,9 +1708,47 @@ pageContainer.dataset.pageNumber =
 
 
 
-isRendering=false;} // renderPdf() ends
+    isRendering = false;
+    // All page containers now exist; enable navigation and refresh the counter.
+    pageNumberInput.disabled = false;
+    goToPageButton.disabled = false;
+    updateCurrentPage();
+} // renderPdf() ends
 
 
+
+// Added 19 Sep 2026: ZOOM OUT
+// Reduce zoom by 0.25 (25 percentage points), with a minimum of 25%.
+// Ignore clicks during rendering to avoid overlapping PDF.js render operations.
+zoomOutButton.addEventListener("click", async () => {
+    if (!loadedPdf || isRendering || zoomLevel <= 0.25) return;
+
+    const currentPage = getCurrentVisiblePage();
+    const pageNumber = currentPage?.dataset.pageNumber;
+    // Save the reading position as a fraction of page height, not pixels.
+    // Example: halfway down a page remains halfway down after it shrinks.
+    const relativeOffset = currentPage
+        ? (readerContainer.getBoundingClientRect().top -
+            currentPage.getBoundingClientRect().top) / currentPage.offsetHeight
+        : 0;
+
+    zoomLevel = Math.max(0.25, zoomLevel - 0.25);
+    zoomPercentage.textContent = `${Math.round(zoomLevel * 100)}%`;
+    document.querySelector(".word-popup")?.remove();
+    await renderPdf();
+
+    // renderPdf() replaces the old DOM pages. Find the NEW page element and
+    // restore the saved position using its new height.
+    const page = pageNumber
+        ? readerContainer.querySelector(`[data-page-number="${pageNumber}"]`)
+        : null;
+    if (page) {
+        readerContainer.scrollTop += page.getBoundingClientRect().top -
+            readerContainer.getBoundingClientRect().top +
+            relativeOffset * page.offsetHeight;
+        updateCurrentPage();
+    }
+});
 
 // ZOOM IN BUTTON
 //=========================================================
@@ -1524,6 +1826,10 @@ pdfInput.addEventListener(
 
         let file =
             event.target.files[0];
+        if (!file) return;
+        // Save the previous document before replacing it with another PDF.
+        saveReadingPosition();
+        clearTimeout(readingSaveTimer);
 
 
         /*
@@ -1697,6 +2003,18 @@ pdfInput.addEventListener(
         // so zoom buttons later isi PDF ko re-render kar saken.
 
         loadedPdf = pdf;
+        // PDF.js fingerprint identifies the document even if its filename changes.
+        readingPositionKey = "pdf-reader:position:" + (pdf.fingerprints?.[0] ||
+            `${file.name}:${file.size}:${file.lastModified}`);
+        restoringReadingPosition = true;
+        const savedPosition = readSavedPosition();
+        zoomLevel = savedPosition ? savedPosition.zoom : 1;
+        zoomPercentage.textContent = `${Math.round(zoomLevel * 100)}%`;
+        // New PDF: reveal navigation and use its actual page count as the limit.
+        pageNavigation.hidden = false;
+        totalPages.textContent = pdf.numPages;
+        pageNumberInput.max = pdf.numPages;
+        pageNumberInput.value = 1;
 
 
 
@@ -1854,7 +2172,25 @@ pdfInput.addEventListener(
             Therefore rendering logic is reusable.
         */
 
-        await renderPdf();
+        // Restore only after every page has been rendered at the saved zoom.
+        // Suppress automatic saves until the old position has been restored.
+        try {
+            await renderPdf();
+            const savedPage = savedPosition && readerContainer.querySelector(
+                `[data-page-number="${savedPosition.page}"]`
+            );
+            if (savedPage) {
+                readerContainer.scrollTop += savedPage.getBoundingClientRect().top -
+                    readerContainer.getBoundingClientRect().top +
+                    savedPosition.offset * savedPage.offsetHeight;
+            } else {
+                readerContainer.scrollTop = 0;
+            }
+            updateCurrentPage();
+        } finally {
+            restoringReadingPosition = false;
+        }
+        saveReadingPosition();
 
 
 

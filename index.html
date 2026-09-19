@@ -10,7 +10,8 @@
         rel="stylesheet"
         href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf_viewer.min.css"
     >
-    <link rel="stylesheet" href="style.css?v=explain-popup-2">
+    <!-- Version query forces browsers to fetch updated CSS after feature changes. -->
+    <link rel="stylesheet" href="style.css?v=manual-meaning-8">
 </head>
 
 <body>
@@ -69,9 +70,23 @@
         <!-- =================================================
              ZOOM CONTROLS
 
-             Abhi sirf UI.
-             Next step me JavaScript se functionality denge.
+             JavaScript handles + and - clicks, then re-renders at the new scale.
              ================================================= -->
+
+        <!-- Added 19 Sep 2026: hidden until a PDF loads. JavaScript sets total/max.
+             A form lets both Enter and the Go button submit the page number.
+             min=1 and step=1 allow only positive whole page numbers. -->
+        <form id="pageNavigation" class="page-navigation" hidden>
+            <label for="pageNumberInput">Page</label>
+            <input id="pageNumberInput" type="number" min="1" step="1"
+                value="1" required aria-label="Page number">
+            <span>of <span id="totalPages">0</span></span>
+            <button id="goToPageButton" type="submit">Go</button>
+        </form>
+
+        <!-- Revision notes remain available even before a PDF is selected. -->
+        <button id="addMeaningButton" type="button">Add meaning</button>
+        <button id="savedWordsButton" type="button">Saved words</button>
 
         <div class="zoom-controls">
 
@@ -105,10 +120,11 @@
     </div>
 
 
-    <!-- Existing JavaScript -->
+    <!-- Module script: the version query refreshes cached JS after updates.
+         The explanation dialog is created dynamically in script.js. -->
     <script
         type="module"
-        src="script.js?v=explain-popup-2"
+        src="script.js?v=manual-meaning-8"
     ></script>
 
 </body>
